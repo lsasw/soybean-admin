@@ -74,5 +74,25 @@ export const generatedRoutes: GeneratedRoute[] = [
       constant: true,
       hideInMenu: true
     }
+  },
+  {
+    name: 'order',
+    path: '/order',
+    component: 'layout.base',
+    meta: {
+      title: 'order',
+      i18nKey: 'route.order'
+    },
+    children: [
+      {
+        name: 'order_list',
+        path: '/order/list',
+        component: 'view.order_list',
+        meta: {
+          title: 'order_list',
+          i18nKey: 'route.order_list'
+        }
+      }
+    ]
   }
 ];

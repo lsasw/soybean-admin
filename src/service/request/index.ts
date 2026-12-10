@@ -22,8 +22,8 @@ export const request = createFlatRequest(
       errMsgStack: [],
       refreshTokenPromise: null
     } as RequestInstanceState,
-    transform(response: AxiosResponse<App.Service.Response<any>>) {
-      return response.data.data;
+    transform(response: AxiosResponse) {
+      return response.data;
     },
     async onRequest(config) {
       const Authorization = getAuthorization();
@@ -31,10 +31,10 @@ export const request = createFlatRequest(
 
       return config;
     },
-    isBackendSuccess(response) {
-      // when the backend response code is "0000"(default), it means the request is success
-      // to change this logic by yourself, you can modify the `VITE_SERVICE_SUCCESS_CODE` in `.env` file
-      return String(response.data.code) === import.meta.env.VITE_SERVICE_SUCCESS_CODE;
+    // shortcut: 后端直接返回业务 JSON（没有 {code,msg,data} 包裹），2xx 一律当成功；
+    // 后端加上统一包裹后改回 `String(response.data.code) === VITE_SERVICE_SUCCESS_CODE`
+    isBackendSuccess() {
+      return true;
     },
     async onBackendFail(response, instance) {
       const authStore = useAuthStore();
@@ -101,7 +101,8 @@ export const request = createFlatRequest(
     onError(error) {
       // when the request is fail, you can show error message
 
-      let message = error.message;
+      // FastAPI 把错误原因放在 `detail` 里
+      let message = (error.response?.data as { detail?: string } | undefined)?.detail || error.message;
       let backendErrorCode = '';
 
       // get backend error message and code

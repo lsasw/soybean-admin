@@ -105,15 +105,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       const pass = await loginByToken(loginToken);
 
       if (pass) {
-        // Check if the tab needs to be cleared
-        const isClear = checkTabClear();
-        let needRedirect = redirect;
-
-        if (isClear) {
-          // If the tab needs to be cleared,it means we don't need to redirect.
-          needRedirect = false;
-        }
-        await redirectFromLogin(needRedirect);
+        // 换了用户要清掉页签，但仍跳回登录前想打开的地址
+        checkTabClear();
+        await redirectFromLogin(redirect);
 
         window.$notification?.success({
           title: $t('page.login.common.loginSuccess'),

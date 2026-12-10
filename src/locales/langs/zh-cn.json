@@ -224,7 +224,9 @@
     "500": "服务器错误",
     "login": "登录",
     "iframe-page": "外链页面",
-    "home": "首页"
+    "home": "首页",
+    "order": "订单",
+    "order_list": "订单列表"
   },
   "page": {
     "login": {
