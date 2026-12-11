@@ -101,8 +101,9 @@ export const request = createFlatRequest(
     onError(error) {
       // when the request is fail, you can show error message
 
-      // FastAPI 把错误原因放在 `detail` 里
-      let message = (error.response?.data as { detail?: string } | undefined)?.detail || error.message;
+      // FastAPI 把错误原因放在 `detail` 里；422 时是校验错误数组，取第一条的说明，否则提示框渲染不出内容
+      const detail = (error.response?.data as { detail?: string | { msg?: string }[] } | undefined)?.detail;
+      let message = (typeof detail === 'string' ? detail : detail?.[0]?.msg) || error.message;
       let backendErrorCode = '';
 
       // get backend error message and code

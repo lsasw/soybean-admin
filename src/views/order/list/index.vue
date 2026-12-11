@@ -46,7 +46,8 @@ if (route.query.order && route.query.chat) {
   deepLink.value = {
     type: route.query.type === 'group' ? 'group' : 'private',
     chatId: String(route.query.chat),
-    at: String(route.query.at ?? ''),
+    // 链接被转述时冒号可能变成全角 `：`，后端解析不了时间
+    at: String(route.query.at ?? '').replaceAll('：', ':'),
     seq: Number(route.query.seq),
     source: source === 'archive' || source === 'synced' ? source : 'live',
     job: route.query.job ? String(route.query.job) : undefined
