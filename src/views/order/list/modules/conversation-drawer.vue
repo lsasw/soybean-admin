@@ -374,7 +374,7 @@ watch(
           <NAvatar round size="small">{{ roleLabels[row.sender_role]?.slice(0, 1) ?? '?' }}</NAvatar>
           <div class="message-body">
             <div class="message-meta">
-              {{ row.message_at }} · {{ typeLabels[row.message_type ?? ''] ?? row.message_type }} ·
+              {{ row.message_at.split('.')[0] }} · {{ typeLabels[row.message_type ?? ''] ?? row.message_type }} ·
               {{ senderName(row) }} · {{ roleLabels[row.sender_role] ?? row.sender_role }}
             </div>
             <div class="message-bubble">
