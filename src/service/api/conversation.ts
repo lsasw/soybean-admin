@@ -25,3 +25,8 @@ export function fetchGroupChatMessages(orderNumber: string, chatId: string, para
     params
   });
 }
+
+/** Transcode an archived AMR voice message to MP3 so the browser can play it */
+export function fetchVoiceMp3(url: string) {
+  return request<Blob, 'blob'>({ url: '/media/voice', params: { url }, responseType: 'blob' });
+}

@@ -13,6 +13,7 @@ import {
   fetchRetryArchiveJob,
   fetchSubmitArchiveJob
 } from '@/service/api';
+import VoicePlayer from './voice-player.vue';
 
 type ChatType = 'private' | 'group';
 
@@ -68,6 +69,8 @@ const typeLabels: Record<string, string> = {
   text: '文本',
   image: '图片',
   voice: '语音',
+  video: '视频',
+  file: '文件',
   emotion: '表情',
   revoke: '撤回'
 };
@@ -111,6 +114,14 @@ function messageText(row: Api.Conversation.MessageRecord) {
 
 function isSelf(row: Api.Conversation.MessageRecord) {
   return row.sender_role === 'advisor';
+}
+
+// 撤回事件不展示媒体，保持原有文案。
+// 归档地址有两种：完整的 https 地址可以直接加载；/data/images/... 这类相对路径前端取不到，仍按占位显示。
+function mediaSrc(row: Api.Conversation.MessageRecord) {
+  if (row.action === 1 || !row.media_path?.startsWith('https://')) return '';
+
+  return row.media_path;
 }
 
 function isCited(row: Api.Conversation.MessageRecord) {
@@ -366,7 +377,18 @@ watch(
               {{ row.message_at }} · {{ typeLabels[row.message_type ?? ''] ?? row.message_type }} ·
               {{ senderName(row) }} · {{ roleLabels[row.sender_role] ?? row.sender_role }}
             </div>
-            <div class="message-bubble">{{ messageText(row) }}</div>
+            <div class="message-bubble">
+              <NImage v-if="mediaSrc(row) && row.message_type === 'image'" :src="mediaSrc(row)" width="200" />
+              <VoicePlayer v-else-if="mediaSrc(row) && row.message_type === 'voice'" :src="mediaSrc(row)" />
+              <video
+                v-else-if="mediaSrc(row) && row.message_type === 'video'"
+                controls
+                width="240"
+                :src="mediaSrc(row)"
+              />
+              <a v-else-if="mediaSrc(row)" :href="mediaSrc(row)" target="_blank" rel="noopener noreferrer">打开文件</a>
+              <template v-else>{{ messageText(row) }}</template>
+            </div>
           </div>
         </div>
       </div>
