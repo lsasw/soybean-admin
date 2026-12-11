@@ -77,7 +77,7 @@ const columns: DataTableColumns<Api.Order.Record> = [
   { title: '城市', key: 'city_name' },
   { title: '大楼', key: 'housing_name' },
   { title: '房型', key: 'house_name' },
-  { title: '创建时间', key: 'created_at' }
+  { title: '创建时间', key: 'created_at', render: row => row.created_at.split('.')[0] }
 ];
 
 function getParams(): Api.Order.Query {
