@@ -226,7 +226,10 @@
     "iframe-page": "Iframe",
     "home": "Home",
     "order": "Order",
-    "order_list": "Order List"
+    "order_list": "Order List",
+    "analysis": "Sales Suggestions",
+    "analysis_review": "Suggestion Review",
+    "analysis_search": "Suggestion Search"
   },
   "page": {
     "login": {

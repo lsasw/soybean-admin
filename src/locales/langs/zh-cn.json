@@ -226,7 +226,10 @@
     "iframe-page": "外链页面",
     "home": "首页",
     "order": "订单",
-    "order_list": "订单列表"
+    "order_list": "订单列表",
+    "analysis": "销售建议",
+    "analysis_review": "销售建议审核",
+    "analysis_search": "销售建议检索"
   },
   "page": {
     "login": {

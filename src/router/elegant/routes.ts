@@ -40,6 +40,35 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'analysis',
+    path: '/analysis',
+    component: 'layout.base',
+    meta: {
+      title: 'analysis',
+      i18nKey: 'route.analysis'
+    },
+    children: [
+      {
+        name: 'analysis_review',
+        path: '/analysis/review',
+        component: 'view.analysis_review',
+        meta: {
+          title: 'analysis_review',
+          i18nKey: 'route.analysis_review'
+        }
+      },
+      {
+        name: 'analysis_search',
+        path: '/analysis/search',
+        component: 'view.analysis_search',
+        meta: {
+          title: 'analysis_search',
+          i18nKey: 'route.analysis_search'
+        }
+      }
+    ]
+  },
+  {
     name: 'home',
     path: '/home',
     component: 'layout.base$view.home',
