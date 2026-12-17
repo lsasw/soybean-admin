@@ -7,6 +7,7 @@ import { fetchOrders } from '@/service/api';
 import ConversationDrawer from './modules/conversation-drawer.vue';
 
 interface OrderQuery {
+  order_number: string;
   country: string[];
   city: string;
   housing_name: string;
@@ -22,7 +23,7 @@ const orderPage = ref(0);
 
 const hasMore = ref(false);
 
-const query = reactive<OrderQuery>({ country: [], city: '', housing_name: '', house_name: '' });
+const query = reactive<OrderQuery>({ order_number: '', country: [], city: '', housing_name: '', house_name: '' });
 
 const dateRange = ref<[string, string] | null>(null);
 
@@ -82,6 +83,7 @@ const columns: DataTableColumns<Api.Order.Record> = [
 
 function getParams(): Api.Order.Query {
   return {
+    order_number: query.order_number.trim() || undefined,
     country: query.country.length ? query.country : undefined,
     city: query.city || undefined,
     housing_name: query.housing_name || undefined,
@@ -132,6 +134,7 @@ function search() {
 }
 
 function resetQuery() {
+  query.order_number = '';
   query.country = [];
   query.city = '';
   query.housing_name = '';
@@ -147,6 +150,15 @@ loadOrders();
 <template>
   <NCard :bordered="false" class="card-wrapper">
     <NForm :show-feedback="false" label-placement="left" class="mb-16px flex flex-wrap gap-12px">
+      <NFormItem label="订单号">
+        <NInput
+          v-model:value="query.order_number"
+          class="w-200px"
+          placeholder="完整订单号"
+          clearable
+          @keyup.enter="search"
+        />
+      </NFormItem>
       <NFormItem label="国家">
         <NSelect v-model:value="query.country" :options="countryOptions" multiple class="w-220px" />
       </NFormItem>

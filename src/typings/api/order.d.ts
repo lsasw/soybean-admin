@@ -28,6 +28,7 @@ declare namespace Api {
     }
 
     interface Query {
+      order_number?: string;
       start_date?: string;
       end_date?: string;
       country?: string[];

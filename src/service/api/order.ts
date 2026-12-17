@@ -1,6 +1,6 @@
 import { request } from '../request';
 
-/** Get orders filtered by created date, country, city, housing and house */
+/** Get orders filtered by order number, created date, country, city, housing and house */
 export function fetchOrders(params: Api.Order.Query) {
   return request<Api.Order.Page>({
     url: '/v1/orders',
