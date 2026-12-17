@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, nextTick, ref, watch } from 'vue';
+import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useIntervalFn } from '@vueuse/core';
 import { NButton } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
@@ -50,12 +50,14 @@ const messageShow = ref(false);
 
 const messages = ref<Api.Conversation.MessageRecord[]>([]);
 
-// 每页的游标，null 为第一页
-const messageCursors = ref<(string | null)[]>([null]);
+// 继续向前（更早）加载历史的游标
+const olderCursor = ref<string | null>(null);
 
-const messagePage = ref(0);
+const hasOlder = ref(false);
 
-const messageHasMore = ref(false);
+const loadingOlder = ref(false);
+
+let messageLoadVersion = 0;
 
 const conversationTypes = ref<('private' | 'group')[]>(['private', 'group']);
 
@@ -64,6 +66,12 @@ const job = ref<Api.Archive.JobStatus | null>(null);
 const jobItems = ref<Api.Archive.JobItem[]>([]);
 
 const roleLabels: Record<string, string> = { customer: '客户', advisor: '顾问', other: '其他' };
+
+const evidenceLabels: Record<string, string> = {
+  warehouse_common_members: '数仓：客户与顾问同在群',
+  scrm_order_archive: 'SCRM：按订单归档',
+  demo: '演示数据'
+};
 
 const typeLabels: Record<string, string> = {
   text: '文本',
@@ -77,8 +85,13 @@ const typeLabels: Record<string, string> = {
 
 const messageListRef = ref<HTMLElement | null>(null);
 
-// 后端按从新到旧返回，对话形式按从旧到新展示
-const orderedMessages = computed(() => [...messages.value].reverse());
+const messageContentRef = ref<HTMLElement | null>(null);
+
+let stickToBottom = false;
+
+let lastMessageScrollTop = 0;
+
+let contentObserver: ResizeObserver | null = null;
 
 const currentChat = computed(() => {
   const current = selected.value;
@@ -128,6 +141,10 @@ function isCited(row: Api.Conversation.MessageRecord) {
   return cited.value?.at === row.message_at && cited.value?.seq === row.sequence;
 }
 
+function evidenceLabel(evidence: string) {
+  return evidenceLabels[evidence] ?? evidence;
+}
+
 function viewButton(type: ChatType, chatId: string) {
   return h(
     NButton,
@@ -145,7 +162,7 @@ const chatColumns: DataTableColumns<Api.Conversation.ChatRecord> = [
 const groupChatColumns: DataTableColumns<Api.Conversation.GroupChatRecord> = [
   { title: '群名称', key: 'name' },
   { title: '群类型', key: 'chat_type_name' },
-  { title: '关联依据', key: 'evidence' },
+  { title: '关联依据', key: 'evidence', render: row => evidenceLabel(row.evidence) },
   { title: '操作', key: 'operation', render: row => viewButton('group', row.chat_id) }
 ];
 
@@ -179,33 +196,41 @@ async function loadChats() {
 async function loadMessages() {
   if (!selected.value) return;
 
+  const version = ++messageLoadVersion;
   const { type, chatId, anchor } = selected.value;
   const params: Api.Conversation.MessageQuery = {
     limit: 50,
-    cursor: messageCursors.value[messagePage.value] ?? undefined,
     source: chatSource.value,
     archive_job_id: chatJobId.value
   };
 
-  // 锚点只在第 1 页使用：返回页第一条就是被引用的那条
-  if (anchor && messagePage.value === 0) {
+  // 锚点只在首屏使用：返回页第一条就是被引用的那条
+  if (anchor) {
     params.anchor_at = anchor.at;
     params.anchor_sequence = anchor.seq;
   }
+
+  loadingOlder.value = false;
+  hasOlder.value = false;
+  olderCursor.value = null;
+  stickToBottom = true;
+  lastMessageScrollTop = 0;
 
   const { data, error } =
     type === 'group'
       ? await fetchGroupChatMessages(orderNumber.value, chatId, params)
       : await fetchPrivateChatMessages(orderNumber.value, chatId, params);
 
-  if (error) return;
+  if (version !== messageLoadVersion || error || !data) return;
 
-  messages.value = data.items;
-  messageHasMore.value = data.has_more;
+  // 后端按从新到旧返回，页面按从旧到新的对话顺序展示
+  messages.value = [...data.items].reverse();
+  olderCursor.value = data.next_cursor;
+  hasOlder.value = data.has_more && Boolean(data.next_cursor);
 
   cited.value = null;
   citedMissing.value = false;
-  if (anchor && messagePage.value === 0) {
+  if (anchor) {
     const first = data.items[0];
     if (first && first.message_at === anchor.at && first.sequence === anchor.seq) {
       cited.value = anchor;
@@ -214,37 +239,113 @@ async function loadMessages() {
     }
   }
 
-  if (data.has_more && messageCursors.value.length === messagePage.value + 1) {
-    messageCursors.value.push(data.next_cursor);
-  }
-
-  // 第 1 页是最新的消息，滚到底部；更早的页滚到顶部
   await nextTick();
-  if (messageListRef.value) {
-    messageListRef.value.scrollTop = messagePage.value === 0 ? messageListRef.value.scrollHeight : 0;
+  if (version !== messageLoadVersion) return;
+  const list = messageListRef.value;
+  if (!list) return;
+
+  const citedElement = list.querySelector<HTMLElement>('.is-cited');
+  if (citedElement) {
+    stickToBottom = false;
+    const offset = citedElement.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    list.scrollTop = Math.max(0, offset - (list.clientHeight - citedElement.clientHeight) / 2);
+  } else {
+    // 首屏定位到最新的消息
+    list.scrollTop = list.scrollHeight;
   }
 }
 
-function prevMessagePage() {
-  if (messagePage.value > 0) {
-    messagePage.value -= 1;
+async function loadOlderMessages() {
+  if (!selected.value || loadingOlder.value || !hasOlder.value || !olderCursor.value) return;
 
-    loadMessages();
+  const version = messageLoadVersion;
+  const { type, chatId } = selected.value;
+  const list = messageListRef.value;
+  const previousHeight = list?.scrollHeight ?? 0;
+  const previousTop = list?.scrollTop ?? 0;
+
+  loadingOlder.value = true;
+
+  const params: Api.Conversation.MessageQuery = {
+    limit: 50,
+    cursor: olderCursor.value,
+    source: chatSource.value,
+    archive_job_id: chatJobId.value
+  };
+
+  const { data, error } =
+    type === 'group'
+      ? await fetchGroupChatMessages(orderNumber.value, chatId, params)
+      : await fetchPrivateChatMessages(orderNumber.value, chatId, params);
+
+  if (version !== messageLoadVersion) return;
+
+  loadingOlder.value = false;
+  if (error || !data) return;
+
+  messages.value = [...data.items].reverse().concat(messages.value);
+  olderCursor.value = data.next_cursor;
+  hasOlder.value = data.has_more && Boolean(data.next_cursor);
+
+  // 顶部插入历史后保持当前阅读位置不跳动
+  await nextTick();
+  if (version !== messageLoadVersion) return;
+  const element = messageListRef.value;
+  if (element) {
+    element.scrollTop = previousTop + (element.scrollHeight - previousHeight);
   }
 }
 
-function nextMessagePage() {
-  if (messageHasMore.value) {
-    messagePage.value += 1;
+function onMessageScroll() {
+  const element = messageListRef.value;
+  if (!element) return;
 
-    loadMessages();
+  const atBottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 2;
+
+  if (atBottom) {
+    stickToBottom = true;
+  } else if (element.scrollTop < lastMessageScrollTop) {
+    stickToBottom = false;
+  }
+
+  lastMessageScrollTop = element.scrollTop;
+
+  if (!loadingOlder.value && hasOlder.value && element.scrollTop <= 60) {
+    loadOlderMessages();
   }
 }
+
+onMounted(() => {
+  contentObserver = new ResizeObserver(() => {
+    const list = messageListRef.value;
+
+    if (stickToBottom && list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  });
+
+  if (messageContentRef.value) {
+    contentObserver.observe(messageContentRef.value);
+  }
+});
+
+watch(messageContentRef, (element, previous) => {
+  if (previous) contentObserver?.unobserve(previous);
+  if (element) contentObserver?.observe(element);
+});
+
+onUnmounted(() => {
+  contentObserver?.disconnect();
+  contentObserver = null;
+});
 
 function selectChat(type: ChatType, chatId: string, anchor?: Anchor) {
   selected.value = { type, chatId, anchor };
-  messageCursors.value = [null];
-  messagePage.value = 0;
+  messages.value = [];
+  olderCursor.value = null;
+  hasOlder.value = false;
+  cited.value = null;
+  citedMissing.value = false;
   messageShow.value = true;
 
   loadMessages();
@@ -304,6 +405,10 @@ watch(
     selected.value = null;
     messageShow.value = false;
     messages.value = [];
+    olderCursor.value = null;
+    hasOlder.value = false;
+    loadingOlder.value = false;
+    messageLoadVersion += 1;
     cited.value = null;
     citedMissing.value = false;
     job.value = null;
@@ -364,39 +469,41 @@ watch(
   <NDrawer v-model:show="messageShow" :width="720" placement="right" :trap-focus="false" :block-scroll="false">
     <NDrawerContent :title="selected?.type === 'group' ? '群消息' : '私聊消息'" closable>
       <NAlert v-if="citedMissing" type="warning" class="mb-12px">未找到引用消息，它可能已不在当前数据源。</NAlert>
-      <div ref="messageListRef" class="message-list">
-        <div
-          v-for="row in orderedMessages"
-          :key="row.sequence"
-          class="message-row"
-          :class="{ 'is-self': isSelf(row), 'is-cited': isCited(row) }"
-        >
-          <NAvatar round size="small">{{ roleLabels[row.sender_role]?.slice(0, 1) ?? '?' }}</NAvatar>
-          <div class="message-body">
-            <div class="message-meta">
-              {{ row.message_at.split('.')[0] }} · {{ typeLabels[row.message_type ?? ''] ?? row.message_type }} ·
-              {{ senderName(row) }} · {{ roleLabels[row.sender_role] ?? row.sender_role }}
-            </div>
-            <div class="message-bubble">
-              <NImage v-if="mediaSrc(row) && row.message_type === 'image'" :src="mediaSrc(row)" width="200" />
-              <VoicePlayer v-else-if="mediaSrc(row) && row.message_type === 'voice'" :src="mediaSrc(row)" />
-              <video
-                v-else-if="mediaSrc(row) && row.message_type === 'video'"
-                controls
-                width="240"
-                :src="mediaSrc(row)"
-              />
-              <a v-else-if="mediaSrc(row)" :href="mediaSrc(row)" target="_blank" rel="noopener noreferrer">打开文件</a>
-              <template v-else>{{ messageText(row) }}</template>
+      <div ref="messageListRef" class="message-list" @scroll.passive="onMessageScroll">
+        <div ref="messageContentRef">
+          <div v-if="loadingOlder" class="message-history-tip">正在加载更早的消息…</div>
+          <div v-else-if="hasOlder" class="message-history-tip">下滑加载更早的消息</div>
+          <div v-else-if="messages.length" class="message-history-tip">已加载全部历史消息</div>
+          <div
+            v-for="row in messages"
+            :key="row.sequence"
+            class="message-row"
+            :class="{ 'is-self': isSelf(row), 'is-cited': isCited(row) }"
+          >
+            <NAvatar round size="small">{{ roleLabels[row.sender_role]?.slice(0, 1) ?? '?' }}</NAvatar>
+            <div class="message-body">
+              <div class="message-meta">
+                {{ row.message_at.split('.')[0] }} · {{ typeLabels[row.message_type ?? ''] ?? row.message_type }} ·
+                {{ senderName(row) }} · {{ roleLabels[row.sender_role] ?? row.sender_role }}
+              </div>
+              <div class="message-bubble">
+                <NImage v-if="mediaSrc(row) && row.message_type === 'image'" :src="mediaSrc(row)" width="200" />
+                <VoicePlayer v-else-if="mediaSrc(row) && row.message_type === 'voice'" :src="mediaSrc(row)" />
+                <video
+                  v-else-if="mediaSrc(row) && row.message_type === 'video'"
+                  controls
+                  width="240"
+                  :src="mediaSrc(row)"
+                />
+                <a v-else-if="mediaSrc(row)" :href="mediaSrc(row)" target="_blank" rel="noopener noreferrer">
+                  打开文件
+                </a>
+                <template v-else>{{ messageText(row) }}</template>
+              </div>
             </div>
           </div>
         </div>
       </div>
-      <NSpace justify="space-between" align="center" class="mt-12px">
-        <NButton :disabled="messagePage === 0" @click="prevMessagePage">上一页</NButton>
-        <span>第 {{ messagePage + 1 }} 页</span>
-        <NButton :disabled="!messageHasMore" @click="nextMessagePage">下一页</NButton>
-      </NSpace>
     </NDrawerContent>
   </NDrawer>
 </template>
@@ -406,6 +513,13 @@ watch(
   max-height: calc(100vh - 240px);
   overflow-y: auto;
   padding: 8px 4px;
+}
+
+.message-history-tip {
+  padding: 4px 0 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #999;
 }
 
 .message-row {
